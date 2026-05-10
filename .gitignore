@@ -1,0 +1,75 @@
+# =========================
+# Node.js (Backend / Frontend)
+# =========================
+node_modules/
+npm-debug.log
+yarn-error.log
+package-lock.json
+yarn.lock
+
+# =========================
+# Python (python_ia)
+# =========================
+__pycache__/
+*.py[cod]
+*$py.class
+.Python
+env/
+venv/
+.venv/
+pip-log.txt
+pip-delete-this-directory.txt
+.tox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.log
+.pytest_cache/
+
+# =========================
+# C++ & Build Artifacts (Launcher)
+# =========================
+build/
+*.exe
+*.o
+*.obj
+*.so
+*.dylib
+*.lib
+*.out
+*.app
+*.ilk
+*.pdb
+*.exp
+# Executável específico que vi no diretório
+VIGI_Launcher_cpp.exe
+
+# =========================
+# Environment Variables
+# =========================
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# =========================
+# Editor & OS Defaults
+# =========================
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db

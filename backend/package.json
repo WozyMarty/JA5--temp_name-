@@ -1,0 +1,33 @@
+{
+  "name": "vigi-ia-backend",
+  "version": "1.0.0",
+  "description": "Backend da VIGI-IA - Sistema de Monitoramento de Equipamentos",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  },
+  "keywords": ["monitoramento", "equipamentos", "ia", "whatsapp"],
+  "author": "[Nome da Empresa]",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@google/generative-ai": "^0.21.0",
+    "axios": "^1.7.7",
+    "bcryptjs": "^2.4.3",
+    "better-sqlite3": "^11.3.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.1",
+    "express-rate-limit": "^7.4.1",
+    "helmet": "^8.0.0",
+    "jsonwebtoken": "^9.0.2",
+    "morgan": "^1.10.0",
+    "node-cron": "^3.0.3",
+    "qrcode-terminal": "^0.12.0",
+    "socket.io": "^4.8.0",
+    "uuid": "^10.0.0",
+    "cookie-parser": "^1.4.7",
+    "whatsapp-web.js": "^1.26.0",
+    "zod": "^3.23.8"
+  }
+}

@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="VIGI-IA — Chat com Assistente Inteligente">
+  <title>Chat com IA — VIGI-IA</title>
+  <link rel="stylesheet" href="/css/global.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <script src="/socket.io/socket.io.js"></script>
+</head>
+<body>
+<div class="app-layout">
+  <aside class="sidebar" id="sidebar"></aside>
+
+  <div class="main-content" style="display:flex;flex-direction:column;height:100vh;overflow:hidden;">
+    <header class="topbar">
+      <div class="topbar-title">💬 Chat com VIGI-IA</div>
+      <div class="topbar-actions">
+        <button class="btn btn-ghost btn-sm" id="clear-btn" onclick="clearHistory()">🗑️ Limpar</button>
+        <span id="ai-status" class="badge badge-normal" style="font-size:0.72rem;">🤖 IA Ativa</span>
+      </div>
+    </header>
+
+    <div class="chat-main" style="flex:1;display:flex;flex-direction:column;overflow:hidden;">
+      <!-- Messages -->
+      <div class="chat-messages" id="messages">
+        <!-- Welcome screen -->
+        <div class="chat-welcome" id="welcome-screen">
+          <div class="welcome-icon">🤖</div>
+          <h2 style="font-size:1.4rem;margin-bottom:var(--space-sm);">Olá! Eu sou a VIGI</h2>
+          <p class="text-muted text-sm">Sua assistente inteligente de monitoramento da <strong>[Nome da Empresa]</strong>.<br>Posso te ajudar com status de equipamentos, alertas e muito mais.</p>
+          <div class="quick-actions" id="quick-actions">
+            <button class="quick-btn" onclick="sendQuick('Qual o status geral dos equipamentos?')">📊 Status geral</button>
+            <button class="quick-btn" onclick="sendQuick('Há algum alerta crítico ativo?')">🚨 Alertas críticos</button>
+            <button class="quick-btn" onclick="sendQuick('Quais equipamentos estão fora da faixa de temperatura?')">🌡️ Fora do range</button>
+            <button class="quick-btn" onclick="sendQuick('Me dê um resumo executivo da situação atual.')">📋 Resumo executivo</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Input Area -->
+      <div class="chat-input-area">
+        <div class="chat-input-wrap">
+          <textarea id="chat-input" placeholder="Pergunte sobre equipamentos, temperatura, alertas..." rows="1" maxlength="1000"></textarea>
+          <button class="chat-send-btn" id="send-btn" onclick="sendMessage()" title="Enviar (Enter)">➤</button>
+        </div>
+        <p class="text-xs text-muted" style="text-align:center;margin-top:6px;">Pressione <kbd style="background:var(--color-surface-2);padding:1px 5px;border-radius:3px;border:1px solid var(--color-border)">Enter</kbd> para enviar • <kbd style="background:var(--color-surface-2);padding:1px 5px;border-radius:3px;border:1px solid var(--color-border)">Shift+Enter</kbd> para nova linha</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="/js/api.js"></script>
+<script>
+  const user = Auth.requireAuth();
+  if (user) renderSidebar('chat');
+
+  const messagesEl = document.getElementById('messages');
+  const inputEl    = document.getElementById('chat-input');
+  const sendBtn    = document.getElementById('send-btn');
+  let isTyping     = false;
+  let historyLoaded = false;
+
+  // ── Auto-resize textarea
+  inputEl.addEventListener('input', () => {
+    inputEl.style.height = 'auto';
+    inputEl.style.height = Math.min(inputEl.scrollHeight, 120) + 'px';
+  });
+
+  // ── Enter para enviar, Shift+Enter para nova linha
+  inputEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+  });
+
+  // ── Carregar histórico
+  async function loadHistory() {
+    try {
+      const data = await API.get('/chat/history');
+      if (!data.messages?.length) return;
+
+      document.getElementById('welcome-screen').remove();
+      data.messages.forEach(m => appendMessage(m.role === 'user' ? 'user' : 'assistant', m.content, m.timestamp, false));
+      scrollBottom();
+      historyLoaded = true;
+    } catch {}
+  }
+
+  // ── Quick actions
+  function sendQuick(text) {
+    inputEl.value = text;
+    sendMessage();
+  }
+
+  // ── Enviar mensagem
+  async function sendMessage() {
+    const text = inputEl.value.trim();
+    if (!text || isTyping) return;
+
+    // Remover tela de boas-vindas
+    const welcome = document.getElementById('welcome-screen');
+    if (welcome) welcome.remove();
+
+    inputEl.value = '';
+    inputEl.style.height = 'auto';
+    isTyping = true;
+    sendBtn.disabled = true;
+
+    appendMessage('user', text);
+    const typingEl = showTyping();
+    scrollBottom();
+
+    try {
+      const data = await API.post('/chat', { message: text });
+      typingEl.remove();
+      appendMessage('assistant', data.response);
+
+      if (data.fallback) {
+        document.getElementById('ai-status').className = 'badge badge-warning';
+        document.getElementById('ai-status').textContent = '⚠️ Modo básico (configure GEMINI_API_KEY)';
+      }
+    } catch (err) {
+      typingEl.remove();
+      appendMessage('assistant', '❌ Erro ao processar mensagem. Verifique sua conexão e tente novamente.');
+      showToast(err.message, 'error');
+    } finally {
+      isTyping = false;
+      sendBtn.disabled = false;
+      inputEl.focus();
+      scrollBottom();
+    }
+  }
+
+  // ── Renderizar mensagem
+  function appendMessage(role, content, timestamp = null, animate = true) {
+    const initials = user.name.split(' ').slice(0,2).map(w=>w[0]).join('').toUpperCase();
+    const time = timestamp ? formatDateTime(timestamp) : new Date().toLocaleTimeString('pt-BR');
+    const isUser = role === 'user';
+
+    // Formatar markdown básico do texto
+    const formatted = content
+      .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+      .replace(/\*(.*?)\*/g, '<em>$1</em>')
+      .replace(/`(.*?)`/g, '<code style="background:var(--color-surface-2);padding:1px 4px;border-radius:3px;font-size:0.85em;">$1</code>');
+
+    const div = document.createElement('div');
+    div.className = `message ${role}`;
+    if (!animate) div.style.animation = 'none';
+    div.innerHTML = `
+      <div class="msg-avatar">${isUser ? initials : '🤖'}</div>
+      <div class="msg-content">
+        <div class="msg-bubble">${formatted}</div>
+        <div class="msg-time">${isUser ? 'Você' : 'VIGI-IA'} · ${time}</div>
+      </div>
+    `;
+    messagesEl.appendChild(div);
+  }
+
+  // ── Indicador de digitação
+  function showTyping() {
+    const div = document.createElement('div');
+    div.className = 'message assistant';
+    div.id = 'typing-indicator';
+    div.innerHTML = `
+      <div class="msg-avatar">🤖</div>
+      <div class="msg-content">
+        <div class="typing-indicator">
+          <div class="typing-dot"></div>
+          <div class="typing-dot"></div>
+          <div class="typing-dot"></div>
+        </div>
+      </div>
+    `;
+    messagesEl.appendChild(div);
+    return div;
+  }
+
+  function scrollBottom() {
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
+
+  // ── Limpar histórico
+  async function clearHistory() {
+    if (!confirm('Limpar todo o histórico de conversa?')) return;
+    try {
+      await API.delete('/chat/history');
+      messagesEl.innerHTML = `
+        <div class="chat-welcome" id="welcome-screen">
+          <div class="welcome-icon">🤖</div>
+          <h2 style="font-size:1.4rem;margin-bottom:var(--space-sm);">Conversa reiniciada!</h2>
+          <p class="text-muted text-sm">Pronto para uma nova conversa.</p>
+          <div class="quick-actions">
+            <button class="quick-btn" onclick="sendQuick('Qual o status geral dos equipamentos?')">📊 Status geral</button>
+            <button class="quick-btn" onclick="sendQuick('Há algum alerta crítico ativo?')">🚨 Alertas críticos</button>
+          </div>
+        </div>`;
+      showToast('Histórico limpo com sucesso', 'success');
+    } catch { showToast('Erro ao limpar histórico', 'error'); }
+  }
+
+  loadHistory();
+</script>
+</body>
+</html>

@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Equipamentos — VIGI-IA</title>
+  <link rel="stylesheet" href="/css/global.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <script src="/socket.io/socket.io.js"></script>
+</head>
+<body>
+<div class="app-layout">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main-content">
+    <header class="topbar">
+      <div class="topbar-title">🌡️ Equipamentos</div>
+      <div class="topbar-actions">
+        <button class="btn btn-ghost btn-sm" onclick="loadEquipments()">🔄 Atualizar</button>
+        <span id="last-update" class="text-sm text-muted"></span>
+      </div>
+    </header>
+    <div class="page-content">
+      <div class="card mb-lg" style="padding:var(--space-md);">
+        <div class="flex gap-sm items-center" style="flex-wrap:wrap;">
+          <input type="text" id="search" class="form-input" style="max-width:220px;"
+                 placeholder="🔍 Buscar..." oninput="applyFilters()">
+          <select id="f-status" class="form-input" style="max-width:170px;" onchange="applyFilters()">
+            <option value="">Todos os Status</option>
+            <option value="normal">🟢 Normal</option>
+            <option value="warning">🟡 Atenção</option>
+            <option value="critical">🔴 Crítico</option>
+            <option value="offline">⚫ Offline</option>
+          </select>
+          <select id="f-type" class="form-input" style="max-width:190px;" onchange="applyFilters()">
+            <option value="">Todos os Tipos</option>
+            <option value="refrigerator">Refrigerador</option>
+            <option value="cold_chamber">Câmara Fria</option>
+            <option value="display">Expositor</option>
+            <option value="internal_machine">Máq. Interna</option>
+            <option value="external_machine">Máq. Externa</option>
+          </select>
+          <select id="f-client" class="form-input" style="max-width:210px;" onchange="applyFilters()">
+            <option value="">Todos os Clientes</option>
+          </select>
+          <span id="count-label" class="text-sm text-muted" style="margin-left:auto;"></span>
+        </div>
+      </div>
+      <div class="card" style="padding:0;overflow:hidden;">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Equipamento</th><th>Tipo</th><th>Local</th>
+                <th>Cliente</th><th>Temperatura</th><th>Faixa</th>
+                <th>Status</th><th>Última Leitura</th><th>Histórico</th>
+              </tr>
+            </thead>
+            <tbody id="equip-tbody">
+              <tr><td colspan="9" style="text-align:center;padding:var(--space-2xl);">
+                <div class="spinner" style="margin:auto;"></div>
+              </td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal histórico -->
+<div id="modal-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.75);backdrop-filter:blur(4px);z-index:200;align-items:center;justify-content:center;">
+  <div class="card" style="width:min(680px,95vw);max-height:80vh;overflow-y:auto;border-radius:var(--radius-xl);">
+    <div class="card-header">
+      <h3 class="card-title" id="modal-title">Histórico</h3>
+      <button class="btn btn-ghost btn-sm btn-icon" onclick="closeModal()">✕</button>
+    </div>
+    <div id="modal-content"></div>
+  </div>
+</div>
+
+<script src="/js/api.js"></script>
+<script>
+  const user = Auth.requireAuth();
+  if (user) renderSidebar('equipment');
+
+  const TYPE_LABELS = {
+    refrigerator:'Refrigerador', cold_chamber:'Câmara Fria',
+    display:'Expositor', internal_machine:'Máq. Interna',
+    external_machine:'Máq. Externa', other:'Outro'
+  };
+
+  let allEquipments = [];
+
+  async function loadEquipments() {
+    try {
+      allEquipments = await API.get('/equipment');
+      const clients = [...new Map(allEquipments.map(e=>[e.client_id,e.client_name])).entries()];
+      const sel = document.getElementById('f-client');
+      sel.innerHTML = '<option value="">Todos os Clientes</option>';
+      clients.forEach(([id,name])=>{ if(id) sel.innerHTML+=`<option value="${id}">${name}</option>`; });
+      applyFilters();
+      document.getElementById('last-update').textContent = `Atualizado: ${new Date().toLocaleTimeString('pt-BR')}`;
+    } catch(err){ showToast('Erro: '+err.message,'error'); }
+  }
+
+  function applyFilters() {
+    const s = document.getElementById('search').value.toLowerCase();
+    const fs = document.getElementById('f-status').value;
+    const ft = document.getElementById('f-type').value;
+    const fc = document.getElementById('f-client').value;
+    const filtered = allEquipments.filter(e=>
+      (!s  || e.name.toLowerCase().includes(s) || (e.location||'').toLowerCase().includes(s)) &&
+      (!fs || e.current_status===fs) && (!ft || e.type===ft) && (!fc || e.client_id===fc)
+    );
+    document.getElementById('count-label').textContent = `${filtered.length} / ${allEquipments.length} equipamentos`;
+    renderTable(filtered);
+  }
+
+  function renderTable(list) {
+    const tbody = document.getElementById('equip-tbody');
+    if (!list.length) {
+      tbody.innerHTML='<tr><td colspan="9" style="text-align:center;padding:var(--space-2xl);color:var(--text-muted);">Nenhum resultado</td></tr>';
+      return;
+    }
+    const colorOf = s=>({normal:'var(--color-normal)',warning:'var(--color-warning)',critical:'var(--color-critical)',offline:'var(--color-offline)'}[s]||'var(--text-muted)');
+    tbody.innerHTML = list.map(e=>`
+      <tr>
+        <td><strong>${e.name}</strong></td>
+        <td class="text-sm">${TYPE_LABELS[e.type]||e.type}</td>
+        <td class="text-sm text-muted">${e.location||'—'}</td>
+        <td class="text-sm">${e.client_name||'—'}</td>
+        <td><strong style="color:${colorOf(e.current_status)}">${e.current_temp!=null?e.current_temp.toFixed(1)+'°C':'—'}</strong></td>
+        <td class="text-sm text-muted">${e.min_temp}° a ${e.max_temp}°C</td>
+        <td>${statusBadge(e.current_status||'unknown')}</td>
+        <td class="text-sm text-muted">${e.last_reading_at?timeAgo(e.last_reading_at):'—'}</td>
+        <td><button class="btn btn-ghost btn-sm" onclick="showHistory('${e.id}','${e.name.replace(/'/g,"\\'")}')">📈</button></td>
+      </tr>`).join('');
+  }
+
+  async function showHistory(id, name) {
+    document.getElementById('modal-title').textContent = `📈 ${name} — Últimas 24h`;
+    document.getElementById('modal-content').innerHTML = '<div style="text-align:center;padding:var(--space-xl);"><div class="spinner" style="margin:auto;"></div></div>';
+    document.getElementById('modal-overlay').style.display = 'flex';
+    try {
+      const data = await API.get(`/equipment/${id}?hours=24`);
+      const readings = data.history.slice().reverse().slice(0,30);
+      if (!readings.length) {
+        document.getElementById('modal-content').innerHTML = '<p class="text-muted text-center" style="padding:var(--space-xl);">Sem leituras disponíveis.</p>';
+        return;
+      }
+      const colorOf = s=>({normal:'var(--color-normal)',warning:'var(--color-warning)',critical:'var(--color-critical)',offline:'var(--color-offline)'}[s]||'');
+      document.getElementById('modal-content').innerHTML = `
+        <div class="table-wrap">
+          <table><thead><tr><th>Data/Hora</th><th>Temperatura</th><th>Umidade</th><th>Status</th></tr></thead>
+          <tbody>${readings.map(r=>`
+            <tr>
+              <td class="text-sm">${formatDateTime(r.created_at)}</td>
+              <td><strong style="color:${colorOf(r.status)}">${r.temperature!=null?r.temperature.toFixed(1)+'°C':'Offline'}</strong></td>
+              <td class="text-sm">${r.humidity!=null?r.humidity.toFixed(0)+'%':'—'}</td>
+              <td>${statusBadge(r.status)}</td>
+            </tr>`).join('')}
+          </tbody></table>
+        </div>
+        <p class="text-xs text-muted" style="padding:var(--space-md);">Exibindo últimas ${readings.length} leituras</p>`;
+    } catch { document.getElementById('modal-content').innerHTML='<p class="text-muted text-center" style="padding:var(--space-xl);">Erro ao carregar.</p>'; }
+  }
+
+  function closeModal(){ document.getElementById('modal-overlay').style.display='none'; }
+  document.getElementById('modal-overlay').addEventListener('click',e=>{ if(e.target===e.currentTarget) closeModal(); });
+
+  connectWebSocket({ onReadings:(data)=>{
+    data.readings.forEach(r=>{ const e=allEquipments.find(x=>x.id===r.equipment_id); if(e){ e.current_temp=r.temperature; e.current_status=r.status; e.last_reading_at=r.timestamp; } });
+    applyFilters();
+    document.getElementById('last-update').textContent=`Atualizado: ${new Date().toLocaleTimeString('pt-BR')}`;
+  }});
+
+  loadEquipments();
+</script>
+</body>
+</html>

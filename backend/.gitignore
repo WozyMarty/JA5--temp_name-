@@ -1,0 +1,6 @@
+# Ignorar arquivos sensíveis e gerados
+.env
+node_modules/
+data/*.db
+sessions/
+*.log

@@ -1,0 +1,148 @@
+==============================================================================
+ VIGI-IA — GUIA DE INTEGRAÇÃO COM API REAL DE EQUIPAMENTOS
+==============================================================================
+
+Este arquivo explica como substituir os dados simulados pelos dados reais
+da sua API de equipamentos.
+
+------------------------------------------------------------------------------
+ PASSO 1 — Desativar o simulador
+------------------------------------------------------------------------------
+
+No arquivo .env, altere:
+
+  USE_MOCK_API=true   →   USE_MOCK_API=false
+
+Também configure:
+
+  EXTERNAL_API_URL=https://SUA_API.com.br
+  EXTERNAL_API_KEY=SUA_CHAVE_DE_ACESSO
+
+------------------------------------------------------------------------------
+ PASSO 2 — Entender o formato esperado
+------------------------------------------------------------------------------
+
+O sistema espera que sua API retorne um JSON com os seguintes campos
+(os nomes podem variar — veja o Passo 3 para adaptar):
+
+  Formato mínimo:
+  {
+    "temperature": -18.5,       // temperatura atual (número)
+    "status": "normal"          // "normal", "warning", "critical" ou "offline"
+  }
+
+  Formato completo (opcional):
+  {
+    "temperature": -18.5,       // ou "temp" ou "temperatura"
+    "humidity": 62.3,           // ou "umidade" (opcional)
+    "status": "normal",
+    "timestamp": "2025-01-15T10:30:00Z",
+    "sensor_id": "SENS-001",
+    "battery": 85,
+    "signal": 92
+  }
+
+------------------------------------------------------------------------------
+ PASSO 3 — Adaptar o mapeamento (se necessário)
+------------------------------------------------------------------------------
+
+Abra o arquivo:
+  backend/src/services/monitoringService.js
+
+Localize a função fetchFromExternalAPI (linha ~52):
+
+  async function fetchFromExternalAPI(equipment) {
+    const axios = require('axios');
+    const url   = `${process.env.EXTERNAL_API_URL}/equipment/${equipment.id}/readings`;
+    const resp  = await axios.get(url, {
+      headers: { 'Authorization': `Bearer ${process.env.EXTERNAL_API_KEY}` },
+      timeout: 10000
+    });
+
+    const data = resp.data;
+
+    // ↓ ADAPTE AQUI conforme os nomes dos campos do seu JSON ↓
+    return {
+      temperature: data.temperature ?? data.temp ?? data.temperatura ?? null,
+      humidity:    data.humidity ?? data.umidade ?? null,
+      status:      data.status ?? 'normal',
+      raw_data:    JSON.stringify(data)
+    };
+  }
+
+------------------------------------------------------------------------------
+ EXEMPLOS DE ADAPTAÇÃO
+------------------------------------------------------------------------------
+
+Exemplo 1 — JSON simples:
+  { "temp_celsius": -18.5, "state": "ok" }
+
+  Altere o return para:
+    temperature: data.temp_celsius,
+    status: data.state === 'ok' ? 'normal' : 'warning',
+
+Exemplo 2 — JSON aninhado:
+  { "sensor": { "readings": { "temperature": -18.5 } }, "alert": false }
+
+  Altere o return para:
+    temperature: data.sensor.readings.temperature,
+    status: data.alert ? 'warning' : 'normal',
+
+Exemplo 3 — Lista de leituras (pegar a mais recente):
+  [{ "value": -18.5, "time": "2025-01-15T10:30:00Z" }]
+
+  Antes do return, adicione:
+    const latest = Array.isArray(data) ? data[data.length - 1] : data;
+  Altere o return para:
+    temperature: latest.value,
+    status: 'normal',
+
+------------------------------------------------------------------------------
+ PASSO 4 — URL da API por equipamento
+------------------------------------------------------------------------------
+
+Por padrão, a URL é construída assim:
+  ${EXTERNAL_API_URL}/equipment/${equipment.id}/readings
+
+Se a sua API usa outro padrão, adapte a linha `const url = ...`:
+
+  Exemplos comuns:
+  - Por código interno:  /api/sensors/${equipment.id}/current
+  - Por CNPJ do cliente: /clients/${equipment.client_id}/sensors/${equipment.id}
+  - URL fixa (todos):   /api/all-readings  (depois filtre por equipment.id)
+
+------------------------------------------------------------------------------
+ PASSO 5 — Autenticação da sua API
+------------------------------------------------------------------------------
+
+O código atual usa Bearer Token:
+  headers: { 'Authorization': `Bearer ${process.env.EXTERNAL_API_KEY}` }
+
+Outros formatos comuns — substitua conforme sua API:
+
+  API Key no header:
+    headers: { 'x-api-key': process.env.EXTERNAL_API_KEY }
+
+  Basic Auth:
+    auth: { username: 'usuario', password: process.env.EXTERNAL_API_KEY }
+
+  Query parameter:
+    url = `${url}?apikey=${process.env.EXTERNAL_API_KEY}`
+
+------------------------------------------------------------------------------
+ PASSO 6 — Testar a integração
+------------------------------------------------------------------------------
+
+1. Salve as alterações no monitoringService.js
+2. Reinicie o servidor: npm start (na pasta backend)
+3. Acesse o dashboard — os dados devem aparecer em até 60 segundos
+4. Verifique os logs no terminal por erros de conexão
+
+Em caso de erro 401: Verifique EXTERNAL_API_KEY no .env
+Em caso de erro 404: Verifique EXTERNAL_API_URL e o padrão da URL
+Em caso de dados errados: Ajuste o mapeamento no Passo 3
+
+==============================================================================
+ DÚVIDAS? Consulte a documentação da sua API ou entre em contato com o
+ fornecedor dos sensores para obter o formato correto do JSON.
+==============================================================================

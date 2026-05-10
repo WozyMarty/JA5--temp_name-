@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="VIGI-IA — Dashboard de Monitoramento">
+  <title>Dashboard — VIGI-IA</title>
+  <link rel="stylesheet" href="/css/global.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <script src="/socket.io/socket.io.js"></script>
+</head>
+<body>
+<div class="app-layout">
+  <aside class="sidebar" id="sidebar"></aside>
+
+  <div class="main-content">
+    <header class="topbar">
+      <div class="topbar-title">📊 Dashboard</div>
+      <div class="topbar-actions">
+        <span id="wa-status" class="badge badge-offline">WhatsApp: ⚫ Offline</span>
+        <span id="last-update" class="text-muted text-sm"></span>
+        <button class="btn btn-ghost btn-sm" onclick="loadDashboard()">🔄 Atualizar</button>
+      </div>
+    </header>
+
+    <div class="page-content">
+      <!-- Stats Row -->
+      <div class="stat-grid" id="stat-grid">
+        <div class="stat-card primary skeleton" style="height:110px;"></div>
+        <div class="stat-card skeleton" style="height:110px;"></div>
+        <div class="stat-card skeleton" style="height:110px;"></div>
+        <div class="stat-card skeleton" style="height:110px;"></div>
+      </div>
+
+      <!-- Equipamentos + Alertas -->
+      <div style="display:grid;grid-template-columns:1fr 360px;gap:var(--space-lg);align-items:start;" id="main-grid">
+        <div>
+          <div class="card-header">
+            <h3 class="card-title">🌡️ Equipamentos em Tempo Real</h3>
+            <div class="flex gap-sm">
+              <select id="filter-status" class="form-input" style="padding:6px 12px;width:auto;font-size:0.82rem;" onchange="filterEquipment()">
+                <option value="">Todos os Status</option>
+                <option value="normal">Normal</option>
+                <option value="warning">Atenção</option>
+                <option value="critical">Crítico</option>
+                <option value="offline">Offline</option>
+              </select>
+              <select id="filter-client" class="form-input" style="padding:6px 12px;width:auto;font-size:0.82rem;" onchange="filterEquipment()">
+                <option value="">Todos os Clientes</option>
+              </select>
+            </div>
+          </div>
+          <div class="equipment-grid" id="equipment-grid">
+            <div class="skeleton" style="height:160px;border-radius:16px;"></div>
+            <div class="skeleton" style="height:160px;border-radius:16px;"></div>
+            <div class="skeleton" style="height:160px;border-radius:16px;"></div>
+          </div>
+        </div>
+
+        <!-- Alertas Panel -->
+        <div class="card" style="position:sticky;top:calc(var(--topbar-height) + var(--space-lg));">
+          <div class="card-header">
+            <h3 class="card-title">🔔 Alertas Ativos</h3>
+            <a href="/alerts.html" class="btn btn-ghost btn-sm">Ver todos</a>
+          </div>
+          <div id="alerts-list"><div class="skeleton" style="height:80px;border-radius:8px;"></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="/js/api.js"></script>
+<script>
+  const user = Auth.requireAuth();
+  if (user) renderSidebar('dashboard');
+
+  let allEquipments = [];
+
+  async function loadDashboard() {
+    try {
+      const data = await API.get('/dashboard');
+
+      // WhatsApp status
+      const waEl = document.getElementById('wa-status');
+      if (data.whatsapp?.connected) {
+        waEl.className = 'badge badge-normal';
+        waEl.textContent = 'WhatsApp: 🟢 Online';
+      } else {
+        waEl.className = 'badge badge-offline';
+        waEl.textContent = 'WhatsApp: ⚫ Offline';
+      }
+
+      // Stat cards
+      const equips = data.equipment.items;
+      const sc = data.equipment.status_counts;
+      const al = data.alerts;
+      document.getElementById('stat-grid').innerHTML = `
+        <div class="stat-card primary">
+          <span class="stat-icon">🔌</span>
+          <div class="stat-label">Total Equipamentos</div>
+          <div class="stat-value">${equips.length}</div>
+        </div>
+        <div class="stat-card normal">
+          <span class="stat-icon">✅</span>
+          <div class="stat-label">Normais</div>
+          <div class="stat-value" style="color:var(--color-normal)">${sc.normal||0}</div>
+        </div>
+        <div class="stat-card warning">
+          <span class="stat-icon">⚠️</span>
+          <div class="stat-label">Alertas</div>
+          <div class="stat-value" style="color:var(--color-warning)">${(sc.warning||0)+(al.warning||0)}</div>
+        </div>
+        <div class="stat-card critical">
+          <span class="stat-icon">🚨</span>
+          <div class="stat-label">Críticos</div>
+          <div class="stat-value" style="color:var(--color-critical)">${(sc.critical||0)+(al.critical||0)}</div>
+        </div>
+      `;
+
+      // Filtro de clientes (admin/operator)
+      if (data.clients?.length) {
+        const sel = document.getElementById('filter-client');
+        data.clients.forEach(c => {
+          const opt = document.createElement('option');
+          opt.value = c.id; opt.textContent = c.name;
+          sel.appendChild(opt);
+        });
+      } else {
+        document.getElementById('filter-client').style.display = 'none';
+      }
+
+      allEquipments = equips;
+      renderEquipments(equips);
+      renderAlerts();
+
+      document.getElementById('last-update').textContent = `Atualizado: ${new Date().toLocaleTimeString('pt-BR')}`;
+    } catch (err) {
+      showToast('Erro ao carregar dashboard: ' + err.message, 'error');
+    }
+  }
+
+  function renderEquipments(list) {
+    const grid = document.getElementById('equipment-grid');
+    if (!list.length) {
+      grid.innerHTML = '<div class="card text-center text-muted" style="grid-column:1/-1;padding:var(--space-2xl);">Nenhum equipamento encontrado</div>';
+      return;
+    }
+    grid.innerHTML = list.map(eq => `
+      <div class="equip-card status-${eq.current_status||'unknown'}" id="eq-${eq.id}">
+        <div class="equip-card-header">
+          <div>
+            <div class="equip-name">${eq.name}</div>
+            <div class="equip-location">📍 ${eq.location || '—'}</div>
+          </div>
+          ${statusBadge(eq.current_status||'unknown')}
+        </div>
+        <div>${tempDisplay(eq.current_temp, eq.current_status||'unknown')}</div>
+        <div class="equip-range">Faixa: ${eq.min_temp}°C a ${eq.max_temp}°C</div>
+        ${eq.client_name ? `<div class="text-xs text-muted mt-sm">🏪 ${eq.client_name}</div>` : ''}
+        <div class="text-xs text-muted mt-sm">${eq.last_reading_at ? 'Última leitura: '+timeAgo(eq.last_reading_at) : 'Aguardando leitura...'}</div>
+      </div>
+    `).join('');
+  }
+
+  function filterEquipment() {
+    const status = document.getElementById('filter-status').value;
+    const client = document.getElementById('filter-client').value;
+    const filtered = allEquipments.filter(eq =>
+      (!status || eq.current_status === status) &&
+      (!client || eq.client_id === client)
+    );
+    renderEquipments(filtered);
+  }
+
+  async function renderAlerts() {
+    try {
+      const alerts = await API.get('/alerts?limit=10');
+      const list = document.getElementById('alerts-list');
+      if (!alerts.length) {
+        list.innerHTML = '<p class="text-sm text-muted text-center" style="padding:var(--space-lg);">✅ Nenhum alerta ativo</p>';
+        return;
+      }
+      list.innerHTML = alerts.map(a => `
+        <div class="alert-item ${a.severity}">
+          <span class="alert-icon">${{critical:'🚨',warning:'⚠️',info:'ℹ️'}[a.severity]||'🔔'}</span>
+          <div class="alert-body">
+            <div class="alert-msg">${a.equipment_name} — ${a.client_name}</div>
+            <div class="alert-time">${timeAgo(a.created_at)}</div>
+          </div>
+        </div>
+      `).join('');
+    } catch {}
+  }
+
+  // WebSocket para atualizações em tempo real
+  connectWebSocket({
+    onReadings: (data) => {
+      data.readings.forEach(r => {
+        const card = document.getElementById(`eq-${r.equipment_id}`);
+        if (!card) return;
+        card.className = `equip-card status-${r.status}`;
+        const tempEl = card.querySelector('.equip-temp');
+        if (tempEl) { tempEl.className = `equip-temp ${r.status}`; tempEl.textContent = r.temperature !== null ? `${r.temperature.toFixed(1)}°C` : 'Offline'; }
+        const badgeEl = card.querySelector('.badge');
+        if (badgeEl) badgeEl.outerHTML = statusBadge(r.status);
+        // Atualizar última leitura
+        const timeEls = card.querySelectorAll('.text-xs.text-muted');
+        if (timeEls[timeEls.length-1]) timeEls[timeEls.length-1].textContent = 'Última leitura: agora';
+      });
+      document.getElementById('last-update').textContent = `Atualizado: ${new Date().toLocaleTimeString('pt-BR')}`;
+    },
+    onAlert: (alert) => {
+      showToast(`🚨 Novo alerta: ${alert.message?.substring(0,80)}...`, 'error', 6000);
+      renderAlerts();
+    }
+  });
+
+  loadDashboard();
+</script>
+</body>
+</html>

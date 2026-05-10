@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Administração — VIGI-IA</title>
+  <link rel="stylesheet" href="/css/global.css">
+  <link rel="stylesheet" href="/css/components.css">
+</head>
+<body>
+<div class="app-layout">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main-content">
+    <header class="topbar">
+      <div class="topbar-title">⚙️ Administração de Usuários</div>
+      <div class="topbar-actions">
+        <button class="btn btn-primary btn-sm" onclick="openNewUserModal()">➕ Novo Usuário</button>
+      </div>
+    </header>
+    <div class="page-content">
+
+      <!-- Tabs -->
+      <div class="flex gap-sm mb-lg">
+        <button class="btn btn-primary btn-sm" id="tab-users" onclick="showTab('users')">👤 Usuários</button>
+        <button class="btn btn-ghost btn-sm"   id="tab-whatsapp" onclick="showTab('whatsapp')">📱 WhatsApp Autorizado</button>
+      </div>
+
+      <!-- Usuários -->
+      <div id="section-users">
+        <div class="card" style="padding:0;overflow:hidden;">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Nome</th><th>E-mail</th><th>Função</th><th>Cliente</th><th>Telefone</th><th>Ativo</th><th>Último Login</th><th>Ações</th></tr></thead>
+              <tbody id="users-tbody">
+                <tr><td colspan="8" style="text-align:center;padding:var(--space-2xl);"><div class="spinner" style="margin:auto;"></div></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- WhatsApp Autorizado -->
+      <div id="section-whatsapp" style="display:none;">
+        <div class="card mb-lg">
+          <h4 class="mb-lg">Adicionar Número Autorizado</h4>
+          <div class="flex gap-md" style="flex-wrap:wrap;align-items:flex-end;">
+            <div class="form-group" style="margin:0;">
+              <label class="form-label">Telefone (com DDI, ex: 5511999990001)</label>
+              <input type="text" id="wa-phone" class="form-input" placeholder="5511999990001" style="width:220px;">
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label class="form-label">Usuário vinculado</label>
+              <select id="wa-user" class="form-input" style="width:200px;">
+                <option value="">Selecione...</option>
+              </select>
+            </div>
+            <button class="btn btn-primary" onclick="addWaNumber()">➕ Adicionar</button>
+          </div>
+        </div>
+        <div class="card" style="padding:0;overflow:hidden;">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Telefone</th><th>Usuário</th><th>Cliente</th><th>Ativo</th><th>Ações</th></tr></thead>
+              <tbody id="wa-tbody">
+                <tr><td colspan="5" style="text-align:center;padding:var(--space-2xl);"><div class="spinner" style="margin:auto;"></div></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Novo/Editar Usuário -->
+<div id="user-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.75);backdrop-filter:blur(4px);z-index:200;align-items:center;justify-content:center;">
+  <div class="card" style="width:min(480px,95vw);border-radius:var(--radius-xl);">
+    <div class="card-header">
+      <h3 class="card-title" id="modal-title">Novo Usuário</h3>
+      <button class="btn btn-ghost btn-sm btn-icon" onclick="closeModal()">✕</button>
+    </div>
+    <form id="user-form" onsubmit="saveUser(event)">
+      <div class="form-group"><label class="form-label">Nome completo *</label>
+        <input type="text" id="u-name" class="form-input" required></div>
+      <div class="form-group"><label class="form-label">E-mail *</label>
+        <input type="email" id="u-email" class="form-input" required></div>
+      <div class="form-group"><label class="form-label">Senha <span id="pwd-hint" class="text-xs text-muted">(mín. 8 caracteres, 1 maiúscula, 1 número)</span></label>
+        <input type="password" id="u-password" class="form-input" placeholder="Deixe em branco para manter"></div>
+      <div class="form-group"><label class="form-label">Função *</label>
+        <select id="u-role" class="form-input" onchange="toggleClientField()">
+          <option value="operator">Operador</option>
+          <option value="client">Cliente</option>
+          <option value="admin">Administrador</option>
+        </select>
+      </div>
+      <div class="form-group" id="client-field"><label class="form-label">Cliente vinculado</label>
+        <select id="u-client" class="form-input"><option value="">Nenhum</option></select>
+      </div>
+      <div class="form-group"><label class="form-label">Telefone (WhatsApp)</label>
+        <input type="text" id="u-phone" class="form-input" placeholder="5511999990001"></div>
+      <div class="flex gap-sm" style="justify-content:flex-end;margin-top:var(--space-lg);">
+        <button type="button" class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
+        <button type="submit" class="btn btn-primary" id="save-btn">Salvar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="/js/api.js"></script>
+<script>
+  const user = Auth.requireRole('admin');
+  if (user) renderSidebar('admin');
+
+  let editingId = null;
+  let allClients = [];
+  let allUsers   = [];
+
+  async function init() {
+    try {
+      allClients = await API.get('/dashboard/clients');
+      const sel = document.getElementById('u-client');
+      allClients.forEach(c => sel.innerHTML += `<option value="${c.id}">${c.name}</option>`);
+      const waSel = document.getElementById('wa-user');
+      allUsers.forEach(u => waSel.innerHTML += `<option value="${u.id}">${u.name}</option>`);
+    } catch {}
+    loadUsers();
+  }
+
+  function showTab(tab) {
+    document.getElementById('section-users').style.display     = tab==='users'     ? 'block' : 'none';
+    document.getElementById('section-whatsapp').style.display  = tab==='whatsapp'  ? 'block' : 'none';
+    document.getElementById('tab-users').className     = tab==='users'    ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm';
+    document.getElementById('tab-whatsapp').className  = tab==='whatsapp' ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm';
+    if (tab === 'whatsapp') loadWANumbers();
+  }
+
+  function toggleClientField() {
+    const role = document.getElementById('u-role').value;
+    document.getElementById('client-field').style.display = role==='client' ? 'flex' : 'none';
+  }
+
+  async function loadUsers() {
+    try {
+      allUsers = await API.get('/users');
+      const roleLabel = {admin:'Administrador', operator:'Operador', client:'Cliente'};
+      document.getElementById('users-tbody').innerHTML = allUsers.map(u=>`
+        <tr>
+          <td><strong>${u.name}</strong></td>
+          <td class="text-sm">${u.email}</td>
+          <td>${statusBadge(u.role==='admin'?'critical':u.role==='operator'?'warning':'info').replace(u.role,roleLabel[u.role]||u.role)}</td>
+          <td class="text-sm text-muted">${u.client_name||'—'}</td>
+          <td class="text-sm text-muted">${u.phone||'—'}</td>
+          <td>${u.active?'<span class="badge badge-normal">✅ Ativo</span>':'<span class="badge badge-offline">⚫ Inativo</span>'}</td>
+          <td class="text-sm text-muted">${u.last_login?timeAgo(u.last_login):'Nunca'}</td>
+          <td><button class="btn btn-ghost btn-sm" onclick="editUser(${JSON.stringify(u).replace(/"/g,'&quot;')})">✏️ Editar</button></td>
+        </tr>`).join('');
+      // Atualizar select de WhatsApp
+      const waSel = document.getElementById('wa-user');
+      waSel.innerHTML = '<option value="">Selecione...</option>';
+      allUsers.forEach(u => waSel.innerHTML += `<option value="${u.id}">${u.name}</option>`);
+    } catch(err){ showToast('Erro: '+err.message,'error'); }
+  }
+
+  function openNewUserModal() {
+    editingId = null;
+    document.getElementById('modal-title').textContent = 'Novo Usuário';
+    document.getElementById('user-form').reset();
+    document.getElementById('pwd-hint').textContent = '(mín. 8 caracteres, 1 maiúscula, 1 número)';
+    document.getElementById('u-password').required = true;
+    toggleClientField();
+    document.getElementById('user-modal').style.display = 'flex';
+  }
+
+  function editUser(u) {
+    editingId = u.id;
+    document.getElementById('modal-title').textContent = 'Editar Usuário';
+    document.getElementById('u-name').value     = u.name;
+    document.getElementById('u-email').value    = u.email;
+    document.getElementById('u-role').value     = u.role;
+    document.getElementById('u-client').value   = u.client_id||'';
+    document.getElementById('u-phone').value    = u.phone||'';
+    document.getElementById('u-password').value = '';
+    document.getElementById('u-password').required = false;
+    document.getElementById('pwd-hint').textContent = '(deixe em branco para não alterar)';
+    toggleClientField();
+    document.getElementById('user-modal').style.display = 'flex';
+  }
+
+  async function saveUser(e) {
+    e.preventDefault();
+    const payload = {
+      name:      document.getElementById('u-name').value,
+      email:     document.getElementById('u-email').value,
+      role:      document.getElementById('u-role').value,
+      client_id: document.getElementById('u-client').value || null,
+      phone:     document.getElementById('u-phone').value  || null,
+    };
+    const pwd = document.getElementById('u-password').value;
+    if (pwd) payload.password = pwd;
+
+    try {
+      if (editingId) await API.put(`/users/${editingId}`, payload);
+      else           await API.post('/users', payload);
+      closeModal();
+      showToast(editingId?'Usuário atualizado!':'Usuário criado!','success');
+      loadUsers();
+    } catch(err){ showToast(err.message,'error'); }
+  }
+
+  async function loadWANumbers() {
+    try {
+      const numbers = await API.get('/users/whatsapp');
+      document.getElementById('wa-tbody').innerHTML = numbers.length
+        ? numbers.map(n=>`
+          <tr>
+            <td class="text-sm"><strong>${n.phone}</strong></td>
+            <td class="text-sm">${n.user_name||'—'}</td>
+            <td class="text-sm">${n.client_name||'—'}</td>
+            <td>${n.active?'<span class="badge badge-normal">✅</span>':'<span class="badge badge-offline">⚫</span>'}</td>
+            <td><button class="btn btn-danger btn-sm" onclick="removeWA('${n.id}')">🗑️</button></td>
+          </tr>`).join('')
+        : '<tr><td colspan="5" style="text-align:center;padding:var(--space-xl);color:var(--text-muted);">Nenhum número cadastrado</td></tr>';
+    } catch(err){ showToast('Erro: '+err.message,'error'); }
+  }
+
+  async function addWaNumber() {
+    const phone   = document.getElementById('wa-phone').value.trim();
+    const user_id = document.getElementById('wa-user').value;
+    if (!phone) { showToast('Informe o número de telefone','warning'); return; }
+    try {
+      const user = allUsers.find(u=>u.id===user_id);
+      await API.post('/users/whatsapp', { phone, user_id: user_id||null, client_id: user?.client_id||null });
+      showToast('Número adicionado com sucesso!','success');
+      document.getElementById('wa-phone').value='';
+      loadWANumbers();
+    } catch(err){ showToast(err.message,'error'); }
+  }
+
+  async function removeWA(id) {
+    if (!confirm('Remover este número autorizado?')) return;
+    try { await API.delete(`/users/whatsapp/${id}`); showToast('Removido!','success'); loadWANumbers(); }
+    catch(err){ showToast(err.message,'error'); }
+  }
+
+  function closeModal() { document.getElementById('user-modal').style.display='none'; }
+  document.getElementById('user-modal').addEventListener('click',e=>{ if(e.target===e.currentTarget) closeModal(); });
+  document.getElementById('client-field').style.display='none';
+
+  init();
+</script>
+</body>
+</html>
