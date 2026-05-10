@@ -33,7 +33,6 @@ coverage.xml
 # C++ & Build Artifacts (Launcher)
 # =========================
 build/
-*.exe
 *.o
 *.obj
 *.so
